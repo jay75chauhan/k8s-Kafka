@@ -1,0 +1,122 @@
+# ============================================================
+# NAMESPACE
+# ============================================================
+namespace:
+  create: true
+  name: kafka
+
+# ============================================================
+# STRIMZI KAFKA OPERATOR
+# ============================================================
+
+strimzi-kafka-operator:
+  nodeSelector:
+    intent: kafka
+  tolerations:
+    - key: kafka
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+
+# ============================================================
+# KAFKA CLUSTER (1 broker + controller on 1 node)
+# ============================================================
+kafka:
+  name: kafka-cluster
+  apiVersion: kafka.strimzi.io/v1beta2
+  version: 4.1.0
+
+  # Single node setup for dev
+  replicas: 1
+  storage:
+    size: 10Gi
+    class: gp3
+
+  # Enable KRaft mode + node pools
+  useNodePools: true
+  kraft:
+    enabled: true
+
+  # =============================
+  # Controller Node Pool (Dev)
+  # =============================
+  controllers:
+    replicas: 1
+    storage:
+      size: 5Gi
+      class: gp3
+    resources:
+      requests:
+        cpu: "100m"
+        memory: 256Mi
+      limits:
+        cpu: "250m"
+        memory: 512Mi
+
+  # =============================
+  # Broker Node Pool (Dev)
+  # =============================
+  brokers:
+    replicas: 1
+    storage:
+      size: 5Gi
+      class: gp3
+    resources:
+      requests:
+        cpu: "250m"
+        memory: 512Mi
+      limits:
+        cpu: "500m"
+        memory: 1Gi
+
+  # =============================
+  # Metrics (Optional in Dev)
+  # =============================
+  metrics:
+    enabled: true # disable to save resources
+    configMapName: kafka-metrics
+    prometheus:
+      namespace: observability
+      podMonitorName: kafka-metrics
+    alerts:
+      enabled: false
+      prometheusRuleName: kafka-alerts
+
+# ============================================================
+# KAFKA UI
+# ============================================================
+kafkaUi:
+  image:
+    repository: provectuslabs/kafka-ui
+    tag: v0.7.2
+    pullPolicy: IfNotPresent
+
+  cluster:
+    name: kafka-cluster
+    bootstrapServers: kafka-cluster-kafka-bootstrap.kafka.svc.cluster.local:9092
+    securityProtocol: PLAINTEXT
+
+  service:
+    type: ClusterIP
+    port: 8080
+
+  ingress:
+    enabled: true
+    className: aws-alb # Use AWS ALB Ingress Controller
+    hostname: kafka.ui.com # Replace with your actual domain
+    certificateArn: arn:aws:acm:us-east-1:258:certificate/a302cf3a33967545 # Replace with your actual ACM certificate ARN
+    albGroup: apps # ALB Target Group for Kafka UI
+    path: /
+    pathType: Prefix
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  auth:
+    username: admin
+    password: admin123

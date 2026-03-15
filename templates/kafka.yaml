@@ -1,0 +1,258 @@
+# Create separate node pools if enabled in values
+{{- if .Values.kafka.useNodePools }}
+apiVersion: {{ .Values.kafka.apiVersion }}
+kind: KafkaNodePool
+metadata:
+  name: {{ include "kafka-stack.fullname" . }}-controller-pool
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    strimzi.io/cluster: {{ .Values.kafka.name }}
+    {{- include "kafka-stack.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.kafka.controllers.replicas }}
+  roles:
+    - controller
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: {{ .Values.kafka.controllers.storage.size }}
+        deleteClaim: false
+        class: {{ .Values.kafka.controllers.storage.class }}
+        kraftMetadata: shared
+  resources:
+    requests:
+      memory: {{ .Values.kafka.controllers.resources.requests.memory }}
+      cpu: {{ .Values.kafka.controllers.resources.requests.cpu }}
+    limits:
+      memory: {{ .Values.kafka.controllers.resources.limits.memory }}
+      cpu: {{ .Values.kafka.controllers.resources.limits.cpu }}
+  jvmOptions:
+    -Xms: 256m
+    -Xmx: 512m
+    gcLoggingEnabled: true
+  template:
+    pod:
+      metadata:
+        labels:
+          intent: kafka
+      tolerations:
+        - key: kafka
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: intent
+                    operator: In
+                    values: ["kafka"]
+
+---
+apiVersion: {{ .Values.kafka.apiVersion }}
+kind: KafkaNodePool
+metadata:
+  name: {{ include "kafka-stack.fullname" . }}-broker-pool
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    strimzi.io/cluster: {{ .Values.kafka.name }}
+    {{- include "kafka-stack.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.kafka.brokers.replicas }}
+  roles:
+    - broker
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: {{ .Values.kafka.brokers.storage.size }}
+        deleteClaim: false
+        class: {{ .Values.kafka.brokers.storage.class }}
+        kraftMetadata: shared
+  resources:
+    requests:
+      memory: {{ .Values.kafka.brokers.resources.requests.memory }}
+      cpu: {{ .Values.kafka.brokers.resources.requests.cpu }}
+    limits:
+      memory: {{ .Values.kafka.brokers.resources.limits.memory }}
+      cpu: {{ .Values.kafka.brokers.resources.limits.cpu }}
+  jvmOptions:
+    -Xms: 1g
+    -Xmx: 2g
+    gcLoggingEnabled: true
+  template:
+    pod:
+      metadata:
+        labels:
+          intent: kafka
+      tolerations:
+        - key: kafka
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: intent
+                    operator: In
+                    values: ["kafka"]
+{{- else }}
+# Single node pool (controllers + brokers)
+apiVersion: {{ .Values.kafka.apiVersion }}
+kind: KafkaNodePool
+metadata:
+  name: {{ include "kafka-stack.fullname" . }}-broker-pool
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    strimzi.io/cluster: {{ .Values.kafka.name }}
+    {{- include "kafka-stack.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.kafka.replicas }}
+  roles:
+    - broker
+    - controller
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: {{ .Values.kafka.storage.size }}
+        deleteClaim: false
+        class: {{ .Values.kafka.storage.class }}
+        kraftMetadata: shared
+  resources:
+    requests:
+      memory: {{ .Values.kafka.controllers.resources.requests.memory }}
+      cpu: {{ .Values.kafka.controllers.resources.requests.cpu }}
+    limits:
+      memory: {{ .Values.kafka.controllers.resources.limits.memory }}
+      cpu: {{ .Values.kafka.controllers.resources.limits.cpu }}
+  jvmOptions:
+    -Xms: 1g
+    -Xmx: 2g
+    gcLoggingEnabled: true      
+  template:
+    pod:
+      metadata:
+        labels:
+          intent: kafka
+      tolerations:
+        - key: kafka
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: intent
+                    operator: In
+                    values: ["kafka"]
+{{- end }}
+---
+# ── Kafka Cluster ───────────────────────────────────────────────
+apiVersion: {{ .Values.kafka.apiVersion }}
+kind: Kafka
+metadata:
+  name: {{ .Values.kafka.name }}
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    {{- include "kafka-stack.labels" . | nindent 4 }}
+  annotations:
+    {{- if .Values.kafka.useNodePools }}
+    strimzi.io/node-pools: "enabled"
+    {{- end }}
+    {{- if .Values.kafka.kraft.enabled }}
+    strimzi.io/kraft: "enabled"
+    {{- end }}
+spec:
+  kafka:
+    version: {{ .Values.kafka.version }}
+    replicas: {{ .Values.kafka.replicas }}
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+      - name: tls
+        port: 9093
+        type: internal
+        tls: true
+    config:
+      offsets.topic.replication.factor: {{ default .Values.kafka.brokers.replicas .Values.kafka.replicas }}
+      transaction.state.log.replication.factor: {{ default .Values.kafka.brokers.replicas .Values.kafka.replicas }}
+      transaction.state.log.min.isr: {{ default .Values.kafka.brokers.replicas .Values.kafka.replicas }}
+      default.replication.factor: {{ default .Values.kafka.brokers.replicas .Values.kafka.replicas }}
+      min.insync.replicas: {{ default .Values.kafka.brokers.replicas .Values.kafka.replicas }}
+
+      # Network
+      num.network.threads: 8
+      num.io.threads: 8
+      socket.send.buffer.bytes: 102400
+      socket.receive.buffer.bytes: 102400
+      socket.request.max.bytes: 104857600
+
+      # Log retention (3 days)
+      log.retention.hours: 72
+      log.segment.bytes: 1073741824
+      log.retention.check.interval.ms: 300000
+      log.cleaner.enable: true
+
+      # Performance tuning
+      compression.type: lz4
+      auto.create.topics.enable: true
+      auto.leader.rebalance.enable: true
+      leader.imbalance.check.interval.seconds: 300
+
+      # Replica fetcher
+      replica.fetch.max.bytes: 10485760
+      replica.fetch.min.bytes: 1
+      replica.fetch.wait.max.ms: 500
+
+    metricsConfig:
+      type: jmxPrometheusExporter
+      valueFrom:
+        configMapKeyRef:
+          name: {{ default "kafka-metrics" .Values.kafka.metrics.configMapName }}
+          key: kafka-metrics-config.yml
+
+  entityOperator:
+    topicOperator:
+      resources:
+        requests:
+          memory: 256Mi
+          cpu: "100m"
+        limits:
+          memory: 512Mi
+          cpu: "500m"
+    userOperator:
+      resources:
+        requests:
+          memory: 256Mi
+          cpu: "100m"
+        limits:
+          memory: 512Mi
+          cpu: "500m"
+    template:
+      pod:
+        metadata:
+          labels:
+            intent: kafka
+        tolerations:
+          - key: kafka
+            operator: Exists
+            effect: NoSchedule
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: intent
+                      operator: In
+                      values: ["kafka"]
+
+# (end of kafka template)

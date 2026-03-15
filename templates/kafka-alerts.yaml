@@ -1,0 +1,38 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Values.kafka.metrics.alerts.prometheusRuleName | default "kafka-alerts" }}
+  namespace: {{ .Values.kafka.metrics.prometheus.namespace | default "monitoring" }}
+  labels:
+    app: kafka
+    {{- include "kafka-stack.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: kafka
+      rules:
+        - alert: KafkaUnderReplicatedPartitions
+          expr: kafka_server_replicamanager_underreplicatedpartitions > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Kafka has under-replicated partitions"
+            description: "{{ "{{" }} $value | humanize {{ "}}" }} partitions are under-replicated"
+
+        - alert: KafkaOfflinePartitions
+          expr: kafka_controller_kafkacontroller_offlinepartitionscount > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Kafka has offline partitions"
+            description: "{{ "{{" }} $value | humanize {{ "}}" }} partitions are offline"
+
+        - alert: KafkaNoActiveController
+          expr: kafka_controller_kafkacontroller_activecontrollercount != 1
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Kafka has no active controller"
+            description: "No active Kafka controller detected"

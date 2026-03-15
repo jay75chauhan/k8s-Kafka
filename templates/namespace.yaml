@@ -1,0 +1,12 @@
+# templates/namespace.yaml
+{{- if .Values.namespace.create | default true }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.namespace.name | default "kafka" | quote }}
+  labels:
+    app.kubernetes.io/part-of: kafka
+    intent: kafka
+    # add more if needed, e.g.:
+    # name: {{ .Values.namespace.name | default "kafka" | quote }}
+{{- end }}

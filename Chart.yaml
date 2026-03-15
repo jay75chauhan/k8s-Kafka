@@ -1,0 +1,11 @@
+apiVersion: v2
+name: kafka-stack
+description: Strimzi Kafka (v0.49.1) + Kafka UI with ALB Ingress
+type: application
+version: 0.1.0
+appVersion: "0.49.1"
+
+dependencies:
+  - name: strimzi-kafka-operator
+    version: "0.48.0"
+    repository: "file://charts/strimzi-kafka-operator-0.48.0.tgz"

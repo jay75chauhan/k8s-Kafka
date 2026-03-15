@@ -1,0 +1,130 @@
+# ── Kafka UI Deployment ─────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kafka-stack.fullname" . }}-ui
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app.kubernetes.io/component: kafka-ui
+    {{- include "kafka-stack.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: kafka-ui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: kafka-ui
+        intent: kafka
+        {{- include "kafka-stack.labels" . | nindent 8 }}
+    spec:
+      # <<< FORCE ON KAFKA NODE >>>
+      nodeSelector:
+        intent: kafka
+      tolerations:
+        - key: kafka
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: intent
+                    operator: In
+                    values: ["kafka"]
+      containers:
+        - name: kafka-ui
+          image: {{ .Values.kafkaUi.image.repository }}:{{ .Values.kafkaUi.image.tag }}
+          imagePullPolicy: {{ .Values.kafkaUi.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.kafkaUi.service.port }}
+          env:
+            - name: KAFKA_CLUSTERS_0_NAME
+              value: {{ .Values.kafkaUi.cluster.name | quote }}
+            - name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS
+              value: {{ .Values.kafkaUi.cluster.bootstrapServers | quote }}
+            - name: KAFKA_CLUSTERS_0_PROPERTIES_security_protocol
+              value: {{ .Values.kafkaUi.cluster.securityProtocol | quote }}
+            - name: AUTH_TYPE
+              value: LOGIN_FORM
+            - name: SPRING_SECURITY_USER_NAME
+              value: {{ .Values.kafkaUi.auth.username | quote }}
+            - name: SPRING_SECURITY_USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "kafka-stack.fullname" . }}-ui-credentials
+                  key: password
+          resources: {{ toYaml .Values.kafkaUi.resources | nindent 12 }}
+
+---
+# ── Kafka UI Service ────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kafka-stack.fullname" . }}-ui
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app.kubernetes.io/component: kafka-ui
+    {{- include "kafka-stack.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.kafkaUi.service.type }}
+  ports:
+    - port: {{ .Values.kafkaUi.service.port }}
+      targetPort: {{ .Values.kafkaUi.service.port }}
+  selector:
+    app.kubernetes.io/component: kafka-ui
+
+{{- if .Values.kafkaUi.ingress.enabled }}
+---
+# ── Kafka UI Secret ─────────────────────────────────────────────
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "kafka-stack.fullname" . }}-ui-credentials
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app.kubernetes.io/component: kafka-ui
+    {{- include "kafka-stack.labels" . | nindent 4 }}
+type: Opaque
+data:
+  password: {{ .Values.kafkaUi.auth.password | b64enc | quote }}
+
+---
+# ── Kafka UI Ingress (ALB) ──────────────────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "kafka-stack.fullname" . }}-ui
+  namespace: {{ .Values.namespace.name }}
+  annotations:
+    kubernetes.io/ingress.class: aws-alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/certificate-arn: {{ .Values.kafkaUi.ingress.certificateArn }}
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/healthcheck-path: /
+    alb.ingress.kubernetes.io/healthcheck-port: "8080"
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/success-codes: "200"
+    alb.ingress.kubernetes.io/group.name: {{ .Values.kafkaUi.ingress.albGroup }}
+spec:
+  ingressClassName: {{ .Values.kafkaUi.ingress.className }}
+  tls:
+    - hosts:
+        - {{ .Values.kafkaUi.ingress.hostname }}
+      secretName: {{ include "kafka-stack.fullname" . }}-tls
+  rules:
+    - host: {{ .Values.kafkaUi.ingress.hostname }}
+      http:
+        paths:
+          - path: {{ .Values.kafkaUi.ingress.path }}
+            pathType: {{ .Values.kafkaUi.ingress.pathType }}
+            backend:
+              service:
+                name: {{ include "kafka-stack.fullname" . }}-ui
+                port:
+                  number: {{ .Values.kafkaUi.service.port }}
+{{- end }}

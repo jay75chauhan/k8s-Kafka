@@ -1,0 +1,27 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .Values.kafka.metrics.prometheus.podMonitorName | default "kafka-metrics" }}
+  namespace: {{ .Values.kafka.metrics.prometheus.namespace | default "observability" }}
+  labels:
+    release: {{ .Values.kafka.metrics.prometheus.namespace | default "observability" }}
+    app: strimzi
+    {{- include "kafka-stack.labels" . | nindent 4 }}
+spec:
+  namespaceSelector:
+    matchNames:
+      - {{ .Values.namespace.name }}
+  selector:
+    matchLabels:
+      strimzi.io/cluster: {{ .Values.kafka.name }}
+  podMetricsEndpoints:
+    - port: tcp-prometheus
+      path: /metrics
+      interval: 30s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_strimzi_io_pool_name]
+          targetLabel: pool
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
